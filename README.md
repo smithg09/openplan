@@ -33,6 +33,12 @@ opendocs install claude   # or codex | agy: installs the agent skill
 opendocs demo             # open the bundled interactive sample
 ```
 
+**Or add it to your AI app as a connector** (Claude, ChatGPT, VS Code), with no install and no account. Get your URL at
+[opendocs.smithgajjar.dev/#connect](https://opendocs.smithgajjar.dev/#connect), then add it as a custom connector.
+The model can write a doc, open it next to the chat, read your comments on exact words and publish the next version.
+The URL is `https://<proxy>/mcp/<workspace-key>`; the key is a random secret made in your browser (treat it like a password).
+Self-hosting `opendocs-proxy` serves the same endpoint.
+
 See [CLAUDE.md](CLAUDE.md) for how the pieces fit together.
 
 ## Installation

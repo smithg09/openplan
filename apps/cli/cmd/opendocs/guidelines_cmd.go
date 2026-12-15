@@ -1,14 +1,13 @@
 package main
 
 import (
-	_ "embed"
 	"fmt"
 
+	"github.com/smithg09/openplan/cli/internal/opendocs/guidelines"
 	"github.com/spf13/cobra"
 )
 
-//go:embed guidelines.md
-var guidelinesMD string
+var guidelinesMD = guidelines.Markdown
 
 // guidelinesCmd prints the authoring contract. Skills tell agents to run this
 // before writing a document so the rules stay in one versioned place.

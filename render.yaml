@@ -17,5 +17,10 @@ services:
       # The hosted web app (opendocs.smithgajjar.dev/app) calls this API from the browser.
       - key: OPENDOCS_CORS_ORIGINS
         value: https://opendocs.smithgajjar.dev
+      # Used for share links made through the MCP connector (/mcp/<key>).
+      - key: OPENDOCS_PUBLIC_URL
+        value: https://opendocs-proxy.onrender.com
+      - key: OPENDOCS_WEB_URL
+        value: https://opendocs.smithgajjar.dev/app
     # Render terminates TLS and appends the real client IP as the last X-Forwarded-For hop.
     dockerCommand: opendocs-proxy --store postgres --trust-proxy

@@ -168,3 +168,15 @@ docker run -d --name opendocs --restart unless-stopped -p 127.0.0.1:7435:7435 \
 | Backend crashes at start with a database error | Used Neon's *pooled* string, or forgot `sslmode=require`. Use the direct string. |
 | `/app/d/<id>` shows a 404 | `_redirects` not deployed; redeploy the Pages project. |
 | Web app says the proxy URL must be https | Only `https://` (or `http://localhost`) proxies are accepted. |
+
+
+---
+
+## MCP connector (`/mcp/<workspace-key>`)
+
+The same `opendocs-proxy` service also speaks MCP, so nothing extra is deployed. Set `OPENDOCS_PUBLIC_URL` (this service's public https origin) and, if share links should open in the hosted web app, `OPENDOCS_WEB_URL` (`render.yaml` sets both).
+
+- **Auth model:** none to sign up for. A user's workspace key is random, made in the browser, and only its sha256 is stored (as the owner `mcp:<hash>` in the owners table). Anyone holding the URL can read and edit that workspace's documents.
+- **Limits:** the per-IP create/write buckets and per-document quotas apply to MCP tool calls too.
+- **Cold starts:** on Render's free plan the first call after idle can take about a minute; some AI apps time out the connection handshake. Ping `/healthz` or use a paid instance for a connector people rely on.
+- **View:** the review UI shown in chat is `apps/opendocs-mcp-app`, built by `bun run build:mcp-app` into `apps/cli/internal/opendocs/server/mcpui/` (the Dockerfile does this).

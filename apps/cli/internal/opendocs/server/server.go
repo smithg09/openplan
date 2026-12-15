@@ -50,6 +50,9 @@ type Server struct {
 	corsOrigins map[string]bool
 	state       *remote.State // local mode: proxy setting + what was published where
 	limits      Limits
+	mcpOwners   auth.Owners // workspace -> documents, enables /mcp/{key} (see mcp.go)
+	publicURL   string      // this proxy's public origin, for share links
+	webURL      string      // the hosted web app, for share links
 	createRL    *rateLimiter
 	writeRL     *rateLimiter
 
@@ -89,6 +92,12 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("GET /api/docs/{doc}/shares", s.guard(auth.ActWrite, s.handleListShares))
 		mux.HandleFunc("POST /api/docs/{doc}/shares", s.guard(auth.ActWrite, s.handleMintShare))
 		mux.HandleFunc("DELETE /api/docs/{doc}/shares/{id}", s.guard(auth.ActWrite, s.handleRevokeShare))
+		if s.mcpOwners != nil {
+			mux.Handle("/mcp/{key}", s.mcpHandler())
+			mux.HandleFunc("/mcp", func(w http.ResponseWriter, _ *http.Request) {
+				writeErr(w, http.StatusNotFound, errors.New("the connector URL is /mcp/<your-workspace-key>; generate one at the opendocs site"))
+			})
+		}
 	} else {
 		mux.HandleFunc("GET /api/docs", s.handleListDocs)
 		mux.HandleFunc("DELETE /api/docs/{doc}", s.handleDeleteDoc)

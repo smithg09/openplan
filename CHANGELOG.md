@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **opendocs MCP connector** — add `https://<proxy>/mcp/<workspace-key>` to Claude, ChatGPT or VS Code as a custom connector (no account; the key is a secret made in your browser). The model can create, open, edit and version documents, read comments and share links, and the review view (the existing opendocs UI) opens next to the chat as an MCP App. Served by `opendocs-proxy`; new `bun run build:mcp-app`
+- opendocs landing page: connector announcement bar, "Add it to your AI app" section with a URL generator, new FAQ entries
+
 ## [0.7.1] - 2026-11-06
 
 ### Changed

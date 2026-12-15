@@ -339,6 +339,16 @@ opendocs-ui. Built with `server.NewProxy(...)`; the local server (`server.New`) 
   `opendocs install`: claude → `~/.claude/skills`, codex → `~/.codex/skills`, agy → `~/.gemini/skills` (global only).
   **Copilot is deliberately unsupported** (no verified skills directory on this machine); `TestSkillsReferenceRealCommands`
   fails if a skill mentions an `opendocs` subcommand that doesn't exist.
+- **MCP connector** (`server/mcp.go`, proxy only, needs `WithMCP(owners, publicURL, webURL)`; `/mcp/{key}` via `go-sdk` streamable HTTP, `Stateless` + `JSONResponse`). The path key is a
+  client-generated secret (22-128 chars of `[A-Za-z0-9_-]`); only `sha256` is kept, as owner `mcp:<hash>` in `auth.Owners`, so a workspace sees exactly the docs it created
+  (`docFor` returns the same "not found" for foreign and unknown ids; bare `/mcp` is a 404). Tools: `get_guidelines`, `create_doc`, `open_doc`, `update_doc`, `edit_doc`
+  (exact find/replace, each must match once, `resolves` closes comments), `list_docs`, `get_comments` (carries an untrusted-text notice), `reply_comment`,
+  `resolve_comments`, `list_versions`, `restore_version`, `share_doc`; **app-only** (`_meta.ui.visibility:["app"]`) `get_doc`, `add_comment`, `set_comment_status` are what the view calls.
+  Tools that open the view return a `docView` as `structuredContent` (HTML already through `render.Frame`). MCP calls don't pass `limitWrites`, so tools call `mcpAllow` and re-check
+  version/comment quotas; writes `hub.publish` so web-app viewers update live. The guidelines text now lives in `internal/opendocs/guidelines` (shared by `opendocs guidelines` and MCP).
+  The view is `apps/opendocs-mcp-app` (React + `@modelcontextprotocol/ext-apps`, single-file Vite build into `server/mcpui/index.html`, gitignored except `.gitkeep`;
+  `bun run build:mcp-app`). It reuses opendocs-ui's `AnchoredRail`, `adapt.ts`, `index.css` and the shared chrome/toolbar packages directly (no second UI); it polls `get_doc`
+  because views get no push. The go-sdk dependency must stay out of `cmd/opendocs` driver checks only for `modernc|pgx` (go-sdk is allowed there, since the server package is shared).
 - **Optional accounts (Neon Auth / managed Better Auth).** Off unless the proxy gets `--auth-jwks-url` (`$OPENDOCS_AUTH_JWKS_URL`, optional `--auth-issuer`) and the web build gets `VITE_NEON_AUTH_URL`. Signed-in callers send their short-lived (15 min, Ed25519) token in **`X-Opendocs-User`** — never `Authorization`, which carries the capability link; both may be present. `auth/jwt.go` is a stdlib-only verifier (EdDSA only, `kid` lookup with rate-limited JWKS refetch, `exp`/`nbf` with skew). `auth.Owners` (fs `owners.json`, SQL `doc_owners`) records which documents an account published: the owner is an editor of them without a link, `GET /api/me/docs` lists only their own, `POST /api/docs/{doc}/claim` attaches an existing doc, and their comments get owner `user:<sub>` (so `mine` follows the account) and the verified name as author. Anonymous use is unchanged. The local server ignores all of this.
 - **Search is local-only by design:** the proxy has no accounts to search across (even with optional sign-in there is no list-all endpoint), so there is no "my documents" set to search
   (a capability link reaches exactly one doc); `TestProxyHasNoSearch` pins that. It scans head versions in

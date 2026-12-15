@@ -50,6 +50,7 @@ export default function Hero() {
 
       <div className="hctas">
         <a href="/app/" className="btnp">Open the app <Icon name="arrow_right" size={14} /></a>
+        <a href="#connect" className="btno">Add as a connector <Icon name="arrow_right" size={14} /></a>
         <a href="#demo" className="btno">See the review UI <Icon name="arrow_down" size={14} /></a>
         <a href="https://github.com/smithg09/openplan" target="_blank" rel="noreferrer" className="btno"><GithubIcon /> View on GitHub</a>
       </div>
