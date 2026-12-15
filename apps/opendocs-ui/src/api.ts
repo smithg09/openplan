@@ -261,6 +261,8 @@ export async function subscribe(doc: string, onEvent: (e: LiveEvent) => void, si
 // swaps in a browser-local store for documents that live only on this device.
 export type Api = typeof httpApi;
 let impl: Api = httpApi;
+/** Replace parts of the backend (the MCP App reaches the server through tool calls). */
+export function setApiImpl(part: Partial<Api>): void { impl = { ...httpApi, ...part }; }
 export const api: Api = new Proxy({} as Api, { get: (_t, k) => (impl as unknown as Record<string | symbol, unknown>)[k] });
 
 /**

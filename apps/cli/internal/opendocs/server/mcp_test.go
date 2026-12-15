@@ -295,3 +295,52 @@ func TestMCPAcceptsPublicHostBehindAProxy(t *testing.T) {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
 }
+
+// Without a configured public URL, links use the origin the connector was called
+// on, and the hosted proxy's links open in the hosted web app.
+func TestMCPShareLinkNeverUsesTheListenAddress(t *testing.T) {
+	s := &Server{}
+	ctx := context.WithValue(context.Background(), baseKey{}, "https://opendocs-proxy.onrender.com")
+	want := "https://opendocs.smithgajjar.dev/app/d/abc?proxy=https%3A%2F%2Fopendocs-proxy.onrender.com#t=tk"
+	if got := s.shareLink(ctx, "abc", "tk"); got != want {
+		t.Errorf("hosted link = %q", got)
+	}
+	ctx = context.WithValue(context.Background(), baseKey{}, "https://docs.team.example")
+	if got := s.shareLink(ctx, "abc", "tk"); got != "https://docs.team.example/d/abc#t=tk" {
+		t.Errorf("self-hosted link = %q", got)
+	}
+	r := httptest.NewRequest("POST", "/", nil)
+	r.Host = "docs.team.example"
+	if got := requestBase(r); got != "https://docs.team.example" {
+		t.Errorf("requestBase = %q", got)
+	}
+}
+
+func TestMCPViewSharing(t *testing.T) {
+	e := newMCPEnv(t, DefaultLimits())
+	a, b := e.connect(keyA), e.connect(keyB)
+	v := structured[docView](t, call(t, a, "create_doc", map[string]any{"html": sampleDoc}))
+	if v.Server != e.ts.URL {
+		t.Errorf("view server = %q", v.Server)
+	}
+	made := structured[mintOut](t, call(t, a, "mint_share", map[string]any{"doc": v.Doc, "role": "viewer", "label": "x"}))
+	if made.Token == "" {
+		t.Fatal("no token")
+	}
+	list := structured[sharesOut](t, call(t, a, "list_shares", map[string]any{"doc": v.Doc}))
+	if len(list.Shares) != 1 || list.Shares[0].ID != made.ID {
+		t.Fatalf("shares: %+v", list)
+	}
+	for _, name := range []string{"list_shares", "get_raw"} {
+		if res, _ := b.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: map[string]any{"doc": v.Doc}}); !res.IsError {
+			t.Errorf("%s must be refused for another workspace", name)
+		}
+	}
+	call(t, a, "revoke_share", map[string]any{"doc": v.Doc, "id": made.ID})
+	if l := structured[sharesOut](t, call(t, a, "list_shares", map[string]any{"doc": v.Doc})); len(l.Shares) != 0 {
+		t.Errorf("revoke left %+v", l)
+	}
+	if r := structured[rawOut](t, call(t, a, "get_raw", map[string]any{"doc": v.Doc})); r.HTML != sampleDoc {
+		t.Error("raw should be the original HTML")
+	}
+}

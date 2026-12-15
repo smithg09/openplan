@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/smithg09/openplan/cli/internal/opendocs/auth"
 	"github.com/smithg09/openplan/cli/internal/opendocs/guidelines"
+	"github.com/smithg09/openplan/cli/internal/opendocs/remote"
 	"github.com/smithg09/openplan/cli/internal/opendocs/render"
 	"github.com/smithg09/openplan/cli/internal/opendocs/store"
 )
@@ -39,6 +41,7 @@ const (
 	mcpViewURI    = "ui://opendocs/review.html"
 	mcpAppMIME    = "text/html;profile=mcp-app"
 	mcpGuideURI   = "opendocs://guidelines"
+	hostedWebApp  = "https://opendocs.smithgajjar.dev/app"
 	mcpMaxRequest = maxBodyBytes + 1<<20 // a document plus JSON framing
 )
 
@@ -63,6 +66,43 @@ func workspaceOwner(key string) string {
 
 type ipKey struct{}
 
+type baseKey struct{}
+
+// publicBase is the origin people reach this proxy on: the configured public URL,
+// else the one the connector itself was called on. Never the listen address.
+func (s *Server) publicBase(ctx context.Context) string {
+	if s.publicURL != "" {
+		return s.publicURL
+	}
+	base, _ := ctx.Value(baseKey{}).(string)
+	return base
+}
+
+func requestBase(r *http.Request) string {
+	scheme := "https"
+	if host, _, err := net.SplitHostPort(r.Host); r.Host == "localhost" || r.Host == "127.0.0.1" || (err == nil && (host == "localhost" || host == "127.0.0.1")) {
+		scheme = "http"
+	}
+	return scheme + "://" + r.Host
+}
+
+// webBase is the web app share links open in, or "" when the proxy's own UI
+// serves them. The hosted proxy is only a backend, so it defaults to the hosted app.
+func (s *Server) webBase(base string) string {
+	if s.webURL == "" && base == remote.HostedURL {
+		return hostedWebApp
+	}
+	return s.webURL
+}
+
+func (s *Server) shareLink(ctx context.Context, doc, token string) string {
+	base := s.publicBase(ctx)
+	if web := s.webBase(base); web != "" {
+		return web + "/d/" + url.PathEscape(doc) + "?proxy=" + url.QueryEscape(base) + "#t=" + token
+	}
+	return base + "/d/" + url.PathEscape(doc) + "#t=" + token
+}
+
 func (s *Server) mcpHandler() http.Handler {
 	h := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		key := r.PathValue("key")
@@ -81,7 +121,8 @@ func (s *Server) mcpHandler() http.Handler {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ipKey{}, s.clientIP(r))))
+		ctx := context.WithValue(r.Context(), ipKey{}, s.clientIP(r))
+		h.ServeHTTP(w, r.WithContext(context.WithValue(ctx, baseKey{}, requestBase(r))))
 	})
 }
 
@@ -160,6 +201,8 @@ type docView struct {
 	VersionID string       `json:"versionId"`
 	HTML      string       `json:"html"`
 	Comments  []commentOut `json:"comments"`
+	Server    string       `json:"server"` // public origin of this proxy
+	Web       string       `json:"web,omitempty"`
 }
 
 type listOut struct {
@@ -302,6 +345,15 @@ func (s *Server) newMCPServer(ws string) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_comment_status", Title: "Set comment status", Annotations: additive, Meta: appMeta("app"),
 		Description: "Open or resolve a comment (used by the review view)."}, m.setStatus)
 
+	mcp.AddTool(srv, &mcp.Tool{Name: "get_raw", Title: "Get original HTML", Annotations: readOnly, Meta: appMeta("app"),
+		Description: "A version's original HTML, for download (used by the review view)."}, m.raw)
+	mcp.AddTool(srv, &mcp.Tool{Name: "list_shares", Title: "List share links", Annotations: readOnly, Meta: appMeta("app"),
+		Description: "The document's share links, without their tokens (used by the review view)."}, m.listShares)
+	mcp.AddTool(srv, &mcp.Tool{Name: "mint_share", Title: "Create share link", Annotations: additive, Meta: appMeta("app"),
+		Description: "Create a share link the user asked for in the review view."}, m.mintShare)
+	mcp.AddTool(srv, &mcp.Tool{Name: "revoke_share", Title: "Revoke share link", Meta: appMeta("app"),
+		Description: "Revoke a share link (used by the review view)."}, m.revokeShare)
+
 	srv.AddResource(&mcp.Resource{URI: mcpViewURI, Name: "opendocs review", Title: "opendocs review", MIMEType: mcpAppMIME,
 		Meta: mcp.Meta{"ui": map[string]any{"prefersBorder": true}}},
 		func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
@@ -370,6 +422,16 @@ func toComments(cs []store.Comment) []commentOut {
 	return out
 }
 
+func (m *mcpSession) viewFor(ctx context.Context, id string, d store.DocStore, versionID string) (docView, error) {
+	v, err := m.view(id, d, versionID)
+	if err != nil {
+		return docView{}, err
+	}
+	v.Server = m.s.publicBase(ctx)
+	v.Web = m.s.webBase(v.Server)
+	return v, nil
+}
+
 // view builds the payload the review view renders for one version.
 func (m *mcpSession) view(id string, d store.DocStore, versionID string) (docView, error) {
 	vs, err := d.ListVersions()
@@ -400,8 +462,8 @@ func (m *mcpSession) view(id string, d store.DocStore, versionID string) (docVie
 	return docView{Doc: id, Title: titleOf(html), Version: n, VersionID: v.ID, HTML: string(render.Frame(html)), Comments: toComments(cs)}, nil
 }
 
-func (m *mcpSession) opened(id string, d store.DocStore, versionID, verb string) (*mcp.CallToolResult, docView, error) {
-	v, err := m.view(id, d, versionID)
+func (m *mcpSession) opened(ctx context.Context, id string, d store.DocStore, versionID, verb string) (*mcp.CallToolResult, docView, error) {
+	v, err := m.viewFor(ctx, id, d, versionID)
 	if err != nil {
 		return nil, docView{}, err
 	}
@@ -430,23 +492,23 @@ func (m *mcpSession) create(ctx context.Context, _ *mcp.CallToolRequest, in crea
 		return nil, docView{}, err
 	}
 	m.s.hub.publish(id, "versions")
-	return m.opened(id, d, "", "Published")
+	return m.opened(ctx, id, d, "", "Published")
 }
 
-func (m *mcpSession) open(_ context.Context, _ *mcp.CallToolRequest, in openIn) (*mcp.CallToolResult, docView, error) {
+func (m *mcpSession) open(ctx context.Context, _ *mcp.CallToolRequest, in openIn) (*mcp.CallToolResult, docView, error) {
 	d, err := m.docFor(in.Doc)
 	if err != nil {
 		return nil, docView{}, err
 	}
-	return m.opened(in.Doc, d, in.Version, "Opened")
+	return m.opened(ctx, in.Doc, d, in.Version, "Opened")
 }
 
-func (m *mcpSession) getDoc(_ context.Context, _ *mcp.CallToolRequest, in openIn) (*mcp.CallToolResult, docView, error) {
+func (m *mcpSession) getDoc(ctx context.Context, _ *mcp.CallToolRequest, in openIn) (*mcp.CallToolResult, docView, error) {
 	d, err := m.docFor(in.Doc)
 	if err != nil {
 		return nil, docView{}, err
 	}
-	v, err := m.view(in.Doc, d, in.Version)
+	v, err := m.viewFor(ctx, in.Doc, d, in.Version)
 	return &mcp.CallToolResult{Content: text("ok")}, v, err
 }
 
@@ -468,7 +530,7 @@ func (m *mcpSession) update(ctx context.Context, _ *mcp.CallToolRequest, in upda
 		return nil, docView{}, err
 	}
 	m.s.hub.publish(in.Doc, "versions")
-	return m.opened(in.Doc, d, "", "Saved a new version of")
+	return m.opened(ctx, in.Doc, d, "", "Saved a new version of")
 }
 
 func (m *mcpSession) edit(ctx context.Context, _ *mcp.CallToolRequest, in editIn) (*mcp.CallToolResult, docView, error) {
@@ -522,7 +584,7 @@ func (m *mcpSession) edit(ctx context.Context, _ *mcp.CallToolRequest, in editIn
 	if len(in.Resolves) > 0 {
 		m.s.hub.publish(in.Doc, "comments")
 	}
-	return m.opened(in.Doc, d, "", "Saved a new version of")
+	return m.opened(ctx, in.Doc, d, "", "Saved a new version of")
 }
 
 func clip(s string) string {
@@ -692,7 +754,7 @@ func (m *mcpSession) restore(ctx context.Context, _ *mcp.CallToolRequest, in res
 		return nil, docView{}, err
 	}
 	m.s.hub.publish(in.Doc, "versions")
-	return m.opened(in.Doc, d, "", "Restored")
+	return m.opened(ctx, in.Doc, d, "", "Restored")
 }
 
 func (m *mcpSession) share(ctx context.Context, _ *mcp.CallToolRequest, in shareIn) (*mcp.CallToolResult, shareOut, error) {
@@ -710,12 +772,7 @@ func (m *mcpSession) share(ctx context.Context, _ *mcp.CallToolRequest, in share
 	if err != nil {
 		return nil, shareOut{}, err
 	}
-	// A proxy serves its own UI; the hosted proxy is only a backend, so its links
-	// open in the web app, which reaches it with ?proxy=.
-	link := m.s.publicURL + "/d/" + url.PathEscape(in.Doc) + "#t=" + token
-	if m.s.webURL != "" {
-		link = m.s.webURL + "/d/" + url.PathEscape(in.Doc) + "?proxy=" + url.QueryEscape(m.s.publicURL) + "#t=" + token
-	}
+	link := m.s.shareLink(ctx, in.Doc, token)
 	return &mcp.CallToolResult{Content: text("Share link (" + role.String() + "): " + link)}, shareOut{URL: link, Role: role.String()}, nil
 }
 
@@ -761,5 +818,103 @@ func (m *mcpSession) setStatus(ctx context.Context, _ *mcp.CallToolRequest, in s
 		return nil, nil, err
 	}
 	m.s.hub.publish(in.Doc, "comments")
+	return &mcp.CallToolResult{Content: text("ok")}, nil, nil
+}
+
+type rawOut struct {
+	HTML string `json:"html"`
+}
+
+func (m *mcpSession) raw(_ context.Context, _ *mcp.CallToolRequest, in openIn) (*mcp.CallToolResult, rawOut, error) {
+	d, err := m.docFor(in.Doc)
+	if err != nil {
+		return nil, rawOut{}, err
+	}
+	id := in.Version
+	if id == "" {
+		head, err := d.Head()
+		if err != nil {
+			return nil, rawOut{}, err
+		}
+		id = head.ID
+	}
+	b, err := d.ReadVersion(id)
+	if err != nil {
+		return nil, rawOut{}, err
+	}
+	return &mcp.CallToolResult{Content: text("ok")}, rawOut{HTML: string(b)}, nil
+}
+
+type shareRow struct {
+	ID        string `json:"id"`
+	Role      string `json:"role"`
+	Label     string `json:"label,omitempty"`
+	CreatedAt string `json:"createdAt"`
+}
+
+type sharesOut struct {
+	Shares []shareRow `json:"shares"`
+}
+
+func (m *mcpSession) listShares(_ context.Context, _ *mcp.CallToolRequest, in docRef) (*mcp.CallToolResult, sharesOut, error) {
+	if _, err := m.docFor(in.Doc); err != nil {
+		return nil, sharesOut{}, err
+	}
+	gs, err := m.s.grants.List(in.Doc)
+	if err != nil {
+		return nil, sharesOut{}, err
+	}
+	out := sharesOut{Shares: []shareRow{}}
+	for _, g := range gs {
+		out.Shares = append(out.Shares, shareRow{ID: g.TokenHash, Role: g.Role.String(), Label: g.Label, CreatedAt: g.CreatedAt})
+	}
+	return &mcp.CallToolResult{Content: text("ok")}, out, nil
+}
+
+type mintIn struct {
+	Doc   string `json:"doc"`
+	Role  string `json:"role"`
+	Label string `json:"label,omitempty"`
+}
+
+type mintOut struct {
+	ID    string `json:"id"`
+	Role  string `json:"role"`
+	Token string `json:"token"`
+}
+
+func (m *mcpSession) mintShare(ctx context.Context, _ *mcp.CallToolRequest, in mintIn) (*mcp.CallToolResult, mintOut, error) {
+	if _, err := m.docFor(in.Doc); err != nil {
+		return nil, mintOut{}, err
+	}
+	role, err := auth.ParseRole(in.Role)
+	if err != nil {
+		return nil, mintOut{}, err
+	}
+	if err := m.s.mcpAllow(ctx, false); err != nil {
+		return nil, mintOut{}, err
+	}
+	token, g, err := m.s.grants.Mint(in.Doc, role, in.Label)
+	if err != nil {
+		return nil, mintOut{}, err
+	}
+	return &mcp.CallToolResult{Content: text("ok")}, mintOut{ID: g.TokenHash, Role: role.String(), Token: token}, nil
+}
+
+type revokeIn struct {
+	Doc string `json:"doc"`
+	ID  string `json:"id"`
+}
+
+func (m *mcpSession) revokeShare(ctx context.Context, _ *mcp.CallToolRequest, in revokeIn) (*mcp.CallToolResult, any, error) {
+	if _, err := m.docFor(in.Doc); err != nil {
+		return nil, nil, err
+	}
+	if err := m.s.mcpAllow(ctx, false); err != nil {
+		return nil, nil, err
+	}
+	if err := m.s.grants.Revoke(in.Doc, in.ID); err != nil {
+		return nil, nil, err
+	}
 	return &mcp.CallToolResult{Content: text("ok")}, nil, nil
 }

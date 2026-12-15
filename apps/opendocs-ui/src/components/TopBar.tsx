@@ -22,7 +22,8 @@ export interface TopBarProps {
   openComments: number;
   onHistory: () => void;
   onShare: () => void;
-  onToggleLeft: () => void;
+  /** Absent where there is no files/outline panel (the MCP App). */
+  onToggleLeft?: () => void;
   onToggleRail: () => void;
   onToggleFocus: () => void;
   onViewLatest: () => void;
@@ -32,9 +33,9 @@ export interface TopBarProps {
   onDownloadHtml: () => void;
   onPrint: () => void;
   onUploadVersion: () => void;
-  onSettings: () => void;
-  onProxy: () => void;
-  onShortcuts: () => void;
+  onSettings?: () => void;
+  onProxy?: () => void;
+  onShortcuts?: () => void;
   /** Back to the documents home (absent when there is none, e.g. a proxy's own UI). */
   onHome?: () => void;
   /** Present only when accounts are enabled in this build. */
@@ -47,9 +48,11 @@ export const TopBar: React.FC<TopBarProps> = (p) => (
     brandHref="https://opendocs.smithgajjar.dev"
     leading={
       <>
-        <button className={`op-btn op-btn-ghost op-btn-md op-btn-icon-only${p.leftOpen ? ' is-active' : ''}`} title="Toggle files and outline  [" aria-label="Toggle files and outline" onClick={p.onToggleLeft}>
-          <Icon name="panel_left" size={16} />
-        </button>
+        {p.onToggleLeft && (
+          <button className={`op-btn op-btn-ghost op-btn-md op-btn-icon-only${p.leftOpen ? ' is-active' : ''}`} title="Toggle files and outline  [" aria-label="Toggle files and outline" onClick={p.onToggleLeft}>
+            <Icon name="panel_left" size={16} />
+          </button>
+        )}
         {p.onHome && (
           <button className="op-btn op-btn-ghost op-btn-md op-btn-icon-only" title="All documents" aria-label="All documents" onClick={p.onHome}>
             <Icon name="arrow_back" size={16} />
@@ -92,16 +95,16 @@ export const TopBar: React.FC<TopBarProps> = (p) => (
         <MenuItem icon={<Icon name="pdf" size={15} />} label="Export as PDF" hint="print" onClick={() => { close(); p.onPrint(); }} />
         {p.canWrite && <MenuItem icon={<Icon name="upload" size={15} />} label="Upload new version" onClick={() => { close(); p.onUploadVersion(); }} />}
         <div className="op-menu-divider" />
-        <MenuItem icon={<Icon name="keyboard" size={15} />} label="Keyboard shortcuts" hint="?" onClick={() => { close(); p.onShortcuts(); }} />
+        {p.onShortcuts && <MenuItem icon={<Icon name="keyboard" size={15} />} label="Keyboard shortcuts" hint="?" onClick={() => { close(); p.onShortcuts!(); }} />}
         {p.account && <MenuItem icon={<Icon name="person" size={15} />} label={p.account.user ? 'Account' : 'Sign in'} hint={p.account.user?.email} onClick={() => { close(); p.account!.onOpen(); }} />}
-        <MenuItem icon={<Icon name="link" size={15} />} label="Proxy" onClick={() => { close(); p.onProxy(); }} />
-        <MenuItem icon={<Icon name="settings" size={15} />} label="Settings" onClick={() => { close(); p.onSettings(); }} />
+        {p.onProxy && <MenuItem icon={<Icon name="link" size={15} />} label="Proxy" onClick={() => { close(); p.onProxy!(); }} />}
+        {p.onSettings && <MenuItem icon={<Icon name="settings" size={15} />} label="Settings" onClick={() => { close(); p.onSettings!(); }} />}
         <div className="op-menu-divider" />
         <a className="op-menu-item op-menu-link" href="https://github.com/smithg09/openplan" target="_blank" rel="noreferrer" onClick={close}>
           <Icon name="language" size={15} /><span>GitHub repo</span><Icon name="open_in_new" size={13} />
         </a>
       </>
     )}
-    avatar={{ name: p.author, onClick: p.account ? p.account.onOpen : p.onSettings, ...(p.account ? { badgeIcon: p.account.user ? undefined : 'login', title: p.account.user ? `${p.account.user.name} — account` : 'Profile and sign in' } : {}) }}
+    avatar={!p.account && !p.onSettings ? undefined : { name: p.author, onClick: p.account ? p.account.onOpen : p.onSettings!, ...(p.account ? { badgeIcon: p.account.user ? undefined : 'login', title: p.account.user ? `${p.account.user.name} — account` : 'Profile and sign in' } : {}) }}
   />
 );

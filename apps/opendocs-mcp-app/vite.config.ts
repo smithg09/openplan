@@ -10,6 +10,8 @@ export default defineConfig({
   plugins: [react(), viteSingleFile()],
   resolve: {
     alias: {
+      // Accounts don't exist in the chat view; keep the auth SDK out of the bundle.
+      '@neon/auth':            path.resolve(__dirname, './src/no-auth.ts'),
       '@openplan/shared':      path.resolve(__dirname, '../../packages/shared/src/index.ts'),
       '@openplan/annotations': path.resolve(__dirname, '../../packages/annotations/src/index.ts'),
       '@openplan/toolbar':     path.resolve(__dirname, '../../packages/toolbar/src/index.ts'),

@@ -1,18 +1,23 @@
 import React from 'react';
 import { App as McpApp, applyDocumentTheme, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps';
 import { SelectionToolbar, CommentPopover, SuggestionPopover } from '@openplan/toolbar';
-import { TopBar, SlidePanel, RailHeader, Icon } from '@openplan/chrome';
+import { SlidePanel, RailHeader, Icon } from '@openplan/chrome';
 import type { RailFilter } from '@openplan/chrome';
 // Reused as-is from opendocs-ui: no second UI to keep in step.
 import { AnchoredRail, type RailItem } from '../../opendocs-ui/src/components/AnchoredRail';
 import { buildThreads, threadToAnnotation } from '../../opendocs-ui/src/adapt';
-import type { ApiAnchor, ApiComment } from '../../opendocs-ui/src/api';
+import { TopBar } from '../../opendocs-ui/src/components/TopBar';
+import { ShareDrawer } from '../../opendocs-ui/src/components/ShareDrawer';
+import { VersionHistoryModal } from '../../opendocs-ui/src/components/VersionHistoryModal';
+import { commentsToJSON, commentsToMarkdown, download } from '../../opendocs-ui/src/lib/exports';
+import type { Theme } from '../../opendocs-ui/src/lib/theme';
+import { setApiBase, setApiImpl, type ApiAnchor, type ApiComment, type ApiShare, type ApiVersion, type Role } from '../../opendocs-ui/src/api';
 
 interface Wire {
   id: string; root?: string; anchor?: ApiAnchor; body: string; type?: ApiComment['type'];
   suggestion?: string; author?: string; status: 'open' | 'resolved'; version?: string; createdAt: string;
 }
-interface DocView { doc: string; title: string; version: number; versionId: string; html: string; comments: Wire[] }
+interface DocView { doc: string; title: string; version: number; versionId: string; html: string; comments: Wire[]; server: string }
 type Rect = { top: number; left: number; width: number; height: number };
 type Composer = null | 'comment' | 'question' | 'suggestion';
 
@@ -39,6 +44,9 @@ export default function App() {
   const [status, setStatus] = React.useState('');
   const [newer, setNewer] = React.useState<DocView | null>(null);
   const [theme, setTheme] = React.useState<'dark' | 'light'>('dark');
+  const [modal, setModal] = React.useState<'share' | 'history' | null>(null);
+  const [versions, setVersions] = React.useState<ApiVersion[]>([]);
+  const uploadRef = React.useRef<HTMLInputElement>(null);
 
   const frameRef = React.useRef<HTMLIFrameElement>(null);
   const paneRef = React.useRef<HTMLDivElement>(null);
@@ -172,6 +180,72 @@ export default function App() {
     } catch (e) { setStatus(`Could not send: ${(e as Error).message}`); }
   };
 
+  // ── versions, share, export ──────────────────────────────────────────────
+  const loadVersions = React.useCallback(async (doc: string) => {
+    const r = await call('list_versions', { doc });
+    const list = (r.structuredContent as { versions: ApiVersion[] }).versions ?? [];
+    setVersions(list);
+    return list;
+  }, [call]);
+  React.useEffect(() => { if (view) void loadVersions(view.doc).catch(() => {}); }, [view?.doc, view?.versionId, newer?.versionId, loadVersions]);
+
+  // The share drawer is opendocs-ui's own; here its requests are tool calls.
+  React.useEffect(() => {
+    if (!view) return;
+    setApiBase(view.server);
+    const data = async <T,>(name: string, args: Record<string, unknown>) => (await call(name, args)).structuredContent as T;
+    setApiImpl({
+      listShares: (doc: string) => data<{ shares: ApiShare[] }>('list_shares', { doc }),
+      mintShare: (doc: string, role: Role, label: string) => data<{ token: string; role: Role; id: string }>('mint_share', { doc, role, label }),
+      revokeShare: (doc: string, id: string) => data('revoke_share', { doc, id }),
+    });
+  }, [view?.doc, view?.server, call]);
+
+  const openVersion = async (version: string) => {
+    if (!view) return;
+    try {
+      const v = structured(await call('get_doc', { doc: view.doc, version }));
+      if (v) { setView(v); setNewer(null); setSel(null); setOrphans(new Set()); }
+    } catch (e) { setStatus((e as Error).message); }
+  };
+  const restore = async (version: string) => {
+    if (!view) return;
+    const v = structured(await call('restore_version', { doc: view.doc, version }));
+    if (v) { setView(v); setNewer(null); }
+  };
+  const upload = async (file: File) => {
+    if (!view) return;
+    try {
+      const v = structured(await call('update_doc', { doc: view.doc, html: await file.text(), label: file.name }));
+      if (v) { setView(v); setNewer(null); setStatus(`Uploaded ${file.name} as version ${v.version}`); }
+    } catch (e) { setStatus((e as Error).message); }
+  };
+  // Sandboxed views usually can't download by themselves, so ask the host first.
+  const save = async (name: string, text: string, mimeType: string) => {
+    try {
+      const r = await app.downloadFile({ contents: [{ type: 'resource', resource: { uri: `file:///${name}`, mimeType, text } }] });
+      if (r.isError) throw new Error('declined');
+      setStatus(`Saved ${name}`);
+    } catch {
+      download(name, text, mimeType);
+      setStatus(`If ${name} did not download, this app doesn't allow downloads from here.`);
+    }
+  };
+  const fileBase = () => (view?.title ?? 'document').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'document';
+  const downloadHtml = async () => {
+    if (!view) return;
+    try {
+      const r = await call('get_raw', { doc: view.doc, version: view.versionId });
+      await save(`${fileBase()}.html`, (r.structuredContent as { html: string }).html, 'text/html');
+    } catch (e) { setStatus((e as Error).message); }
+  };
+  const chooseTheme = (t: Theme) => {
+    const next = t === 'system' ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : t;
+    setTheme(next);
+    document.documentElement.setAttribute('data-theme', next === 'light' ? 'light' : '');
+    post({ type: 'opendocs:theme', theme: next });
+  };
+
   // ── render ───────────────────────────────────────────────────────────────
   if (!view) return <div className="op-loading-center"><div className="op-spinner" /></div>;
 
@@ -194,16 +268,19 @@ export default function App() {
   return (
     <div className="op-app">
       <TopBar
-        brand="opendocs" brandHref="https://opendocs.smithgajjar.dev" title={view.title}
-        chip={<>
-          <span className="op-chip">v{view.version}</span>
-          {newer && <button className="od-newver" onClick={() => { setView(newer); setNewer(null); setOrphans(new Set()); }}><span className="op-live-dot" /> New version</button>}
-        </>}
-        actions={[
-          ...(canFull ? [{ id: 'full', icon: mode === 'fullscreen' ? 'fullscreen_exit' : 'fullscreen', title: mode === 'fullscreen' ? 'Back to chat' : 'Expand', onClick: toggleFull, active: mode === 'fullscreen' }] : []),
-          { id: 'comments', icon: 'panel_right', title: `Comments (${openCount} open)`, onClick: () => setRailOpen((v) => !v), active: railOpen, badge: openCount },
-        ]}
+        mode="local" title={view.title} versionNo={view.version} role="editor" viewers={0} author="You" theme={theme}
+        isLatest={!versions.length || versions[versions.length - 1].id === view.versionId}
+        newVersion={!!newer} onViewLatest={() => { if (newer) { setView(newer); setNewer(null); setOrphans(new Set()); } }}
+        leftOpen={false} railOpen={railOpen} focusMode={mode === 'fullscreen'} canShare canWrite openComments={openCount}
+        onHistory={() => setModal('history')} onShare={() => setModal('share')}
+        onToggleRail={() => setRailOpen((v) => !v)} onToggleFocus={canFull ? toggleFull : () => setStatus('This app does not offer fullscreen.')}
+        onSetTheme={chooseTheme}
+        onExportMd={() => void save(`${fileBase()}-comments.md`, commentsToMarkdown(view.title, comments), 'text/markdown')}
+        onExportJson={() => void save(`${fileBase()}-comments.json`, commentsToJSON(comments), 'application/json')}
+        onDownloadHtml={() => void downloadHtml()} onPrint={() => post({ type: 'opendocs:print' })}
+        onUploadVersion={() => uploadRef.current?.click()}
       />
+      <input ref={uploadRef} type="file" accept=".html,.htm,text/html" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} />
       <div className="op-app-body">
         <div className="od-doc-pane" ref={paneRef}>
           <iframe key={view.versionId} ref={frameRef} className="od-frame" sandbox="allow-scripts allow-modals" srcDoc={view.html} title="document" />
@@ -230,6 +307,8 @@ export default function App() {
         <button className="op-btn op-btn-primary op-btn-md" disabled={!unsent.length} onClick={() => void send()}>Send to Claude</button>
       </div>
 
+      {modal === 'history' && <VersionHistoryModal versions={versions} currentId={view.versionId} canRestore onOpen={(id) => void openVersion(id)} onRestore={restore} onClose={() => setModal(null)} />}
+      {modal === 'share' && <ShareDrawer mode="proxy" doc={view.doc} onClose={() => setModal(null)} onOpenSettings={() => {}} />}
       {sel && toolbarPos && !composer && <SelectionToolbar pos={toolbarPos} onAction={onToolbar} />}
       {sel && popPos && composer === 'suggestion' && <SuggestionPopover pos={popPos} quote={sel.anchor.quote} onCancel={() => { setComposer(null); setSel(null); }} onSave={(body, suggestion) => void add({ type: 'suggestion', body, suggestion })} />}
       {sel && popPos && (composer === 'comment' || composer === 'question') && <CommentPopover pos={popPos} type={composer} quote={sel.anchor.quote} onCancel={() => { setComposer(null); setSel(null); }} onSave={(body) => void add({ type: composer, body })} />}

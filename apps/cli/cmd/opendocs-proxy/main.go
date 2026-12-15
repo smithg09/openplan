@@ -163,7 +163,7 @@ func run(cmd *cobra.Command, _ []string) error {
 	// The MCP connector (/mcp/<key>) identifies a workspace only by the owner
 	// rows it writes, so it works with or without accounts.
 	if publicURL == "" {
-		publicURL = "http://" + addr
+		publicURL = os.Getenv("RENDER_EXTERNAL_URL") // set by Render on every web service
 	}
 	px.WithMCP(owners, publicURL, webURL)
 	if jwksURL != "" {

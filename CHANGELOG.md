@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- MCP share links no longer point at the server's listen address (`0.0.0.0`): they use the public URL (`OPENDOCS_PUBLIC_URL`, else Render's `RENDER_EXTERNAL_URL`, else the origin the connector was called on), and the hosted proxy's links open in the hosted web app
+- The in-chat review view has the same share, version history, export and theme controls as the web app
+
 ### Added
 
 - **opendocs MCP connector** — add `https://<proxy>/mcp/<workspace-key>` to Claude, ChatGPT or VS Code as a custom connector (no account; the key is a secret made in your browser). The model can create, open, edit and version documents, read comments and share links, and the review view (the existing opendocs UI) opens next to the chat as an MCP App. Served by `opendocs-proxy`; new `bun run build:mcp-app`
