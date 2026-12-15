@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-15
+
 ### Fixed
 
 - MCP share links no longer point at the server's listen address (`0.0.0.0`): they use the public URL (`OPENDOCS_PUBLIC_URL`, else Render's `RENDER_EXTERNAL_URL`, else the origin the connector was called on), and the hosted proxy's links open in the hosted web app
@@ -127,7 +129,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Session management** — `openplan sessions` lists all active openplan sessions (PID, port, mode)
 - **Claude Code plugin** — plugin manifest with hooks (`PreToolUse`, `PermissionRequest`) and skills (`openplan`, `openplan-annotate`, `openplan-archive`, `openplan-last`)
 
-[Unreleased]: https://github.com/smithg09/openplan/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/smithg09/openplan/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/smithg09/openplan/compare/v0.6.0...v0.8.0
 [0.5.0]: https://github.com/smithg09/openplan/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/smithg09/openplan/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/smithg09/openplan/compare/v0.2.0...v0.3.0
