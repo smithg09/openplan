@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import Nav from './components/Nav';
 import Hero from './components/Hero';
 import TrustStrip from './components/TrustStrip';
-import ConnectSection from './components/ConnectSection';
 import DemoSection from './components/DemoSection';
 import FlowSection from './components/FlowSection';
 import Features from './components/Features';
@@ -26,7 +25,6 @@ export default function App() {
       <Nav theme={theme} onToggle={toggle} />
       <Hero />
       <TrustStrip />
-      <ConnectSection />
       <DemoSection theme={theme} />
       <FlowSection />
       <Features />

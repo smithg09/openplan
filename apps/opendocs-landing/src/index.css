@@ -889,3 +889,4 @@ nav {
 .cn-note { color: var(--text-muted); font-size: 13px; line-height: 1.6; margin: 0; }
 .cn-link { color: var(--accent-fg); text-decoration: underline; font: inherit; padding: 0; }
 @media (max-width: 640px) { .an { flex-wrap: wrap; } }
+[data-theme="light"] .hchip-img[src*="icon-mcp"] { filter: invert(1); }
