@@ -41,3 +41,7 @@ Thumbs.db
 apps/cli/coverage.html
 apps/cli/coverage.out
 .neon
+
+# built MCP app view (embedded into opendocs-proxy)
+apps/cli/internal/opendocs/server/mcpui/*
+!apps/cli/internal/opendocs/server/mcpui/.gitkeep

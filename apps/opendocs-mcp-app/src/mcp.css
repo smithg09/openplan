@@ -1,0 +1,8 @@
+/* Only what the chat host needs on top of opendocs-ui's own stylesheet:
+   size the shell to the slot the host gives us instead of the full window. */
+html, body, #root { height: 100%; }
+.op-app { height: 100%; width: 100%; }
+html.is-inline, html.is-inline body { height: 560px; }
+.od-sendbar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--border); background: var(--bg-surface, var(--bg-base)); }
+.od-sendbar span { flex: 1; color: var(--text-muted); font-size: 12px; }
+.od-rail { display: flex; flex-direction: column; height: 100%; }

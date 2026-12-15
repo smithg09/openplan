@@ -6,7 +6,7 @@ WORKDIR /src
 COPY package.json bun.lock turbo.json ./
 COPY apps ./apps
 COPY packages ./packages
-RUN bun install --frozen-lockfile && bun run build:opendocs-ui
+RUN bun install --frozen-lockfile && bun run build:opendocs-ui && bun run build:mcp-app
 
 FROM golang:1.25-alpine AS build
 WORKDIR /src/apps/cli
@@ -14,6 +14,7 @@ COPY apps/cli/go.mod apps/cli/go.sum ./
 RUN go mod download
 COPY apps/cli ./
 COPY --from=ui /src/apps/cli/internal/opendocs/server/ui/dist ./internal/opendocs/server/ui/dist
+COPY --from=ui /src/apps/cli/internal/opendocs/server/mcpui ./internal/opendocs/server/mcpui
 ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -ldflags="-s -w -X main.version=${VERSION}" -o /out/opendocs-proxy ./cmd/opendocs-proxy
 

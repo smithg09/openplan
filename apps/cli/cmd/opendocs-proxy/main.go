@@ -42,6 +42,8 @@ var (
 	databaseURL string
 	jwksURL     string
 	authIssuer  string
+	publicURL   string
+	webURL      string
 	limits      = server.DefaultLimits()
 	corsOrigins []string
 )
@@ -63,6 +65,8 @@ func init() {
 	rootCmd.Flags().BoolVar(&limits.TrustProxy, "trust-proxy", false, "take client IP from the last X-Forwarded-For hop (only behind your own reverse proxy)")
 	rootCmd.Flags().StringVar(&jwksURL, "auth-jwks-url", firstEnv("OPENDOCS_AUTH_JWKS_URL", "NEON_AUTH_JWKS_URL"), "enable optional sign-in: verify user tokens (Ed25519 JWTs, e.g. Neon Auth) against this JWKS URL (default $OPENDOCS_AUTH_JWKS_URL)")
 	rootCmd.Flags().StringVar(&authIssuer, "auth-issuer", os.Getenv("OPENDOCS_AUTH_ISSUER"), "if set, user tokens must carry exactly this issuer (default $OPENDOCS_AUTH_ISSUER)")
+	rootCmd.Flags().StringVar(&publicURL, "public-url", os.Getenv("OPENDOCS_PUBLIC_URL"), "this server's public https origin; used in share links created through the MCP connector (default $OPENDOCS_PUBLIC_URL)")
+	rootCmd.Flags().StringVar(&webURL, "web-url", os.Getenv("OPENDOCS_WEB_URL"), "web app that MCP share links open, when it is not this server's own UI (default $OPENDOCS_WEB_URL)")
 	rootCmd.Flags().StringVar(&storeKind, "store", "sqlite", "document storage: sqlite (default), postgres, or fs (plain files)")
 	rootCmd.Flags().StringVar(&databaseURL, "database-url", os.Getenv("DATABASE_URL"), "PostgreSQL connection URL for --store postgres (default $DATABASE_URL)")
 	rootCmd.Flags().StringVar(&dataDir, "data", defaultDataDir(), "directory for documents, grants and the signing key")
@@ -156,6 +160,12 @@ func run(cmd *cobra.Command, _ []string) error {
 	}
 
 	px := server.NewProxy(st, grants, signer, version).WithLimits(limits).WithCORS(corsOrigins)
+	// The MCP connector (/mcp/<key>) identifies a workspace only by the owner
+	// rows it writes, so it works with or without accounts.
+	if publicURL == "" {
+		publicURL = "http://" + addr
+	}
+	px.WithMCP(owners, publicURL, webURL)
 	if jwksURL != "" {
 		u, err := url.Parse(jwksURL)
 		if err != nil || u.Host == "" || (u.Scheme != "https" && u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1") {
