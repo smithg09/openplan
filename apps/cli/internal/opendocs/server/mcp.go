@@ -70,7 +70,11 @@ func (s *Server) mcpHandler() http.Handler {
 			return nil
 		}
 		return s.newMCPServer(workspaceOwner(key))
-	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: mcpMaxRequest})
+	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: mcpMaxRequest,
+		// The SDK rejects a public Host header on a loopback connection (DNS
+		// rebinding protection). Behind a host's reverse proxy (Render) that is
+		// every request. The unguessable workspace key is what guards this route.
+		DisableLocalhostProtection: true})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !workspaceKeyRE.MatchString(r.PathValue("key")) {
 			writeErr(w, http.StatusNotFound, errors.New("not found"))
